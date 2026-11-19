@@ -61,6 +61,16 @@ def prepare_hl_transfer(cfg):
             setattr(cfg, key, value)
             cfg.cli_args[key] = value
 
+    # Learner type and input variant come from the source run, never from the launcher.
+    # A source config that lacks a flag predates it, so the flag was off.
+    for key in ("hl_is_policy", "hl_mixed_selection", "hl_multiplicative_input", "hl_use_mlp"):
+        value = bool(source.get(key, False))
+        setattr(cfg, key, value)
+        cfg.cli_args[key] = value
+    if "hl_mlp_dim" in source:
+        cfg.hl_mlp_dim = int(source["hl_mlp_dim"])
+        cfg.cli_args["hl_mlp_dim"] = cfg.hl_mlp_dim
+
     cfg.hl_transfer_checkpoint = str(checkpoint)
     if source.get("core_name") == "BypassSS_HighLevelLSTM":
         cfg.core_name = "BypassSS_HighLevelLSTM"
@@ -79,9 +89,8 @@ def prepare_hl_transfer(cfg):
     event_width = cfg.hl_d_H + cfg.hl_K + 2 + rep_size
     history_size = cfg.hl_history_len * event_width
     if cfg.core_name == "BypassSS_HighLevelLSTM":
-        history_size = 20 * 3
-        cfg.hl_d_H = 8  # override to match the source LSTM's hidden size
-        lstm_state = 2 * cfg.hl_d_H  # hidden + cell
+        history_size = cfg.hl_history_len * (cfg.hl_K + 1 + rep_size)  # source history length, event = z, reward, [reps]
+        lstm_state = 2 * cfg.hl_d_H  # hidden + cell, hl_d_H inherited from the source
         cfg.rnn_size = base_size + lstm_state + rep_size + history_size + cfg.hl_K
     elif cfg.core_name == "BypassSS_HighLevelShiftRegister": #1146 + (hist_len * k+1) + K
         cfg.rnn_size = base_size + rep_size + (cfg.hl_history_len * (cfg.hl_K + 1)) + cfg.hl_K
@@ -90,8 +99,8 @@ def prepare_hl_transfer(cfg):
     cfg.cli_args["rnn_size"] = cfg.rnn_size
 
     log.info(
-        "HLRNN Transfer Prepared: %s (K=%d, d_H=%d, DG_mod=%s, rnn_size=%d)",
-        checkpoint, cfg.hl_K, cfg.hl_d_H, cfg.hl_DG_mod, cfg.rnn_size
+        "HLRNN Transfer Prepared: %s (core=%s, K=%d, d_H=%d, history_len=%d, is_policy=%s, DG_mod=%s, rnn_size=%d)",
+        checkpoint, cfg.core_name, cfg.hl_K, cfg.hl_d_H, cfg.hl_history_len, cfg.hl_is_policy, cfg.hl_DG_mod, cfg.rnn_size
     )
     return source
 

@@ -36,6 +36,19 @@ from sf_working_directories.zeynep.dmlab.hl_transfer import prepare_hl_transfer
 from sf_working_directories.zeynep.dmlab.hl_transfer_learner import make_hl_transfer_learner
 
 
+def make_transfer_learner(cfg, env_info, policy_versions_tensor, policy_id, param_server):
+    """Pick the learner that initializes a fresh run from a checkpoint.
+
+    oracle_init_checkpoint -> OracleTransferLearner (low-level controller only).
+    hl_transfer_checkpoint -> HLTransferLearner (low-level controller and high-level learner).
+    Both defer to the default loader when the target run already has its own checkpoint.
+    """
+    get = cfg.get if isinstance(cfg, dict) else lambda key, default=None: getattr(cfg, key, default)
+    if get("hl_transfer_checkpoint") and not (get("oracle_init_checkpoint") or get("hl_init_checkpoint")):
+        return make_hl_transfer_learner(cfg, env_info, policy_versions_tensor, policy_id, param_server)
+    return make_oracle_transfer_learner(cfg, env_info, policy_versions_tensor, policy_id, param_server)
+
+
 class DmlabEnvWithCache:
     def __init__(self, level_caches: Optional[DmlabLevelCaches] = None):
         self.caches = level_caches
@@ -59,8 +72,13 @@ def register_dmlab_components(level_caches: Optional[DmlabLevelCaches] = None, c
     if cfg.core_name in ("BypassSS_HighLevelRNN", "BypassSS_HighLevelShiftRegister", "BypassSS_HighLevelLSTM"):
         global_model_factory().register_actor_critic_factory(make_hipposlam_actor_critic)
 
-    if getattr(cfg, "hl_dg_from_prev_z", False) or getattr(cfg, "hl_init_checkpoint", None):
-        global_learner_factory().register_learner_factory(make_oracle_transfer_learner)
+    if (
+        getattr(cfg, "hl_dg_from_prev_z", False)
+        or getattr(cfg, "hl_init_checkpoint", None)
+        or getattr(cfg, "oracle_init_checkpoint", None)
+        or getattr(cfg, "hl_transfer_checkpoint", None)
+    ):
+        global_learner_factory().register_learner_factory(make_transfer_learner)
 
     # global_learner_factory().register_learner_factory(make_hipposlam_learner)
 
