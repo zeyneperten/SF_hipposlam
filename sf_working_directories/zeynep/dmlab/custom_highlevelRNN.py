@@ -676,7 +676,6 @@ class HighLevelShiftRegister_Learner(nn.Module):
         self.representations = representations
         self.d_rep = d_rep
 
-        # Raw event size per trial: [z (K) + reward (1) + optional reps]
         # Dynamically sized: for K=2, raw_event_dim = 3
         if self.representations:
             self.raw_event_dim = K + 1 + (2 * self.d_rep)

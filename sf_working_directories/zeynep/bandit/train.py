@@ -24,6 +24,8 @@ from sf_working_directories.zeynep.bandit.checkpoints import (
 from sf_working_directories.zeynep.bandit.environment import BanditConfig, BlockSwitchBandit
 from sf_working_directories.zeynep.dmlab.custom_highlevelRNN import (
     HighLevelContextRNN_Learner,
+    HighLevelContextLSTM_Learner,
+    HighLevelShiftRegister_Learner,
     TrialHistory,
     high_level_policy_loss,
     q_loss,
@@ -33,7 +35,13 @@ from sf_working_directories.zeynep.dmlab.custom_highlevelRNN import (
 def initial_hidden(model, num_envs):
     """Match the full core's initial trigger, with no completed trial to credit."""
     parameter = next(model.parameters())
-    h = parameter.new_zeros(num_envs, model.d_H)
+    if hasattr(model, "lstm_cell"):
+        state_dim = 2 * model.d_H                          # Exactly 16 for LSTM (8 for h, 8 for c)
+    elif hasattr(model, "total_state_size"):
+        state_dim = model.total_state_size                 # Exactly 60 for Shift Register (20 * 3)
+    else:
+        state_dim = model.d_H                              # 16 for Vanilla RNN
+    h = parameter.new_zeros(num_envs, state_dim)
     z = parameter.new_zeros(num_envs, model.K)
     event = torch.ones(num_envs, dtype=torch.bool, device=parameter.device)
     with torch.no_grad():
@@ -47,7 +55,23 @@ def trial_loss(model, history, samples):
     obtained reward). Replaying never samples a replacement action.
     """
     histories, hidden, modes, rewards = [torch.cat(values) for values in zip(*samples)]
-    scores = history.scores_from_history(model, histories, hidden).unsqueeze(0)
+    if hasattr(model, "extract_features"):
+        scores = model.head(model.extract_features(hidden)).unsqueeze(0)
+    elif hasattr(model, "lstm_cell"):
+        # LSTM: unroll recurrent cell across trials with gradients enabled
+        B = histories.size(0)
+        lstm_state = histories.new_zeros(B, 2 * model.d_H)
+        events = histories.reshape(B, history.history_len, history.event_width)
+        for k in range(history.history_len):
+            event = events[:, k]
+            z = event[:, 2 * model.d_H : 2 * model.d_H + model.K]
+            reward = event[:, 2 * model.d_H + model.K]
+            valid = event[:, -1] > 0.5
+            lstm_state = model.update_state(valid, reward, lstm_state, z)
+        h_out, _ = torch.split(lstm_state, model.d_H, dim=-1)
+        scores = model.head(h_out).unsqueeze(0)
+    else:
+        scores = history.scores_from_history(model, histories, hidden).unsqueeze(0)
     modes, rewards = modes.unsqueeze(0), rewards.unsqueeze(0)
     mask = torch.ones_like(rewards, dtype=torch.bool)
     if model.is_policy:
@@ -114,7 +138,11 @@ def evaluate(model, task, num_sessions, seed, policy="sampled", reset_memory=Fal
             for trial in range(env.session_trials):
                 if reset_memory:
                     h = initial_hidden(model, num_sessions)
-                scores = model.head(h)
+                    # added 11.11 
+                h_latent = model.extract_features(h) if hasattr(model, "extract_features") else (h[..., :model.d_H] if hasattr(model, "lstm_cell") else h)
+                #scores = model.head(h) changed to:
+                scores = model.head(h_latent)
+                ##
                 probabilities = policy_probabilities(model, scores)
                 if policy == "sampled":
                     choices = torch.distributions.Categorical(probs=probabilities).sample().cpu().numpy()
@@ -266,7 +294,8 @@ def compact_evaluation(result):
 
 
 def train(args, model, task, output):
-    history = TrialHistory(model.K, model.d_H, args.history_len)
+    state_dim = 2 * model.d_H if hasattr(model, "lstm_cell") else getattr(model, "total_state_size", model.d_H)
+    history = TrialHistory(model.K, state_dim, args.history_len)
     device = next(model.parameters()).device
     optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate, eps=args.adam_eps)
     env = BlockSwitchBandit(task, args.num_envs, args.seed)
@@ -287,7 +316,9 @@ def train(args, model, task, output):
             losses, grad_norms = [], []
             for trial in range(env.session_trials):
                 with torch.no_grad():
-                    mode, indices = model.sample_mode(model.head(h))
+                    # added 11.11
+                    h_latent = model.extract_features(h) if hasattr(model, "extract_features") else (h[..., :model.d_H] if hasattr(model, "lstm_cell") else h)
+                    mode, indices = model.sample_mode(model.head(h_latent))
                     reward_np, info = env.step(indices.cpu().numpy())
                     reward = torch.as_tensor(reward_np, device=device)
                     samples.append((records.clone(), h.clone(), indices.clone(), reward.clone()))
@@ -362,6 +393,7 @@ def train(args, model, task, output):
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--model-type", choices=("rnn", "lstm", "shift_register"), default="rnn")
     p.add_argument(
         "--output", type=Path, required=True, help="New output directory (existing results are never overwritten)."
     )
@@ -451,9 +483,20 @@ def main(argv=None):
             args.evaluate_checkpoint, device=args.device, expected_mode_to_arm=task.mode_to_arm
         )
     else:
-        model = HighLevelContextRNN_Learner(
-            K=2, d_H=args.hidden_size, tau=args.tau, is_policy=args.loss == "policy", multiplicative_input=args.multiplicative_input, representations=False, use_mlp=args.use_mlp, mlp_dim=args.mlp_dim,
-        ).to(args.device)
+        if args.model_type == "rnn":
+            model = HighLevelContextRNN_Learner(
+                K=2, d_H=args.hidden_size, tau=args.tau, is_policy=args.loss == "policy", multiplicative_input=args.multiplicative_input, representations=False, use_mlp=args.use_mlp, mlp_dim=args.mlp_dim,
+            ).to(args.device)
+        elif args.model_type == "lstm":
+            model = HighLevelContextLSTM_Learner(
+                K=2, d_H=args.hidden_size, tau=args.tau, is_policy=args.loss == "policy", representations=False,
+            ).to(args.device)
+        elif args.model_type == "shift_register":
+            model = HighLevelShiftRegister_Learner(
+                K=2, d_H=args.hidden_size, tau=args.tau, is_policy=args.loss == "policy", representations=False,
+            ).to(args.device)
+        else:
+            raise ValueError("Invalid model type")
         if args.init_checkpoint:
             metadata = load_checkpoint_into(model, args.init_checkpoint, expected_mode_to_arm=task.mode_to_arm)
             if metadata["history_len"] != args.history_len:
@@ -483,9 +526,9 @@ def main(argv=None):
                 "tau": model.tau,
                 "is_policy": model.is_policy,
                 "representations": model.representations,
-                "multiplicative_input": getattr(model, "multiplicative_input", None),
-                "use_mlp": getattr(model, "use_mlp", None),
-                "mlp_dim": getattr(model, "mlp_dim", 16),
+                #"multiplicative_input": getattr(model, "multiplicative_input", None),
+                #"use_mlp": getattr(model, "use_mlp", None),
+                #"mlp_dim": getattr(model, "mlp_dim", 16),
             },
             "observation": "previous mode one-hot and binary outcome only; first trigger uses zero mode/reward",
             "actuator": "mode commands configured arm; independently execute opposite arm on actuator failure",

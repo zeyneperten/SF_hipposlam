@@ -1,0 +1,38 @@
+previous dh = 16 his_len= 20
+exp_name: 02_2_shiftregister_see_2222_h.tau_0.2_h.i.pol_True
+exp_name: 06_2_shiftregister_see_4444_h.tau_0.2_h.i.pol_True
+train_dir: /work/classic/fr_ze12-data2/ymaze_HLRNN/shift_register/run1/train_dir/2_shiftregister/2_shiftregister_
+
+dh = 16 his_len = 20
+train_dir: /work/classic/fr_ze12-data2/ymaze_HLRNN/shift_register/run2_dH_20mb/train_dir/2_shiftreg_20mb/2_shiftreg_20mb_
+exp_name: 03_2_shiftreg_20mb_see_2222_h.d.H_16_h.i.pol_True
+exp_name: 06_2_shiftreg_20mb_see_3333_h.d.H_16_h.i.pol_True
+exp_name: 12_2_shiftreg_20mb_see_5555_h.d.H_16_h.i.pol_True
+
+dh = 16 his_len = 60
+train_dir: /work/classic/fr_ze12-data2/ymaze_HLRNN/shift_register/run2_dH_60mb/train_dir/2_shiftreg_60mb/2_shiftreg_60mb_
+exp_name: 03_2_shiftreg_60mb_see_2222_h.d.H_16_h.i.pol_True
+exp_name: 06_2_shiftreg_60mb_see_3333_h.d.H_16_h.i.pol_True
+exp_name: 09_2_shiftreg_60mb_see_4444_h.d.H_16_h.i.pol_True
+
+dh = 32 his_len = 20
+train_dir: /work/classic/fr_ze12-data2/ymaze_HLRNN/shift_register/run2_dH_20mb/train_dir/2_shiftreg_20mb/2_shiftreg_20mb_
+exp_name: 01_2_shiftreg_20mb_see_1111_h.d.H_32_h.i.pol_True
+exp_name: 04_2_shiftreg_20mb_see_2222_h.d.H_32_h.i.pol_True
+exp_name: 13_2_shiftreg_20mb_see_5555_h.d.H_32_h.i.pol_True
+
+dh = 32 his_len = 60
+train_dir: /work/classic/fr_ze12-data2/ymaze_HLRNN/shift_register/run2_dH_60mb/train_dir/2_shiftreg_60mb/2_shiftreg_60mb_
+exp_name: 04_2_shiftreg_60mb_see_2222_h.d.H_32_h.i.pol_Truey
+exp_name: 07_2_shiftreg_60mb_see_3333_h.d.H_32_h.i.pol_True
+
+dh = 64 his_len = 20
+train_dir: /work/classic/fr_ze12-data2/ymaze_HLRNN/shift_register/run2_dH_20mb/train_dir/2_shiftreg_20mb/2_shiftreg_20mb_
+exp_name: 11_2_shiftreg_20mb_see_4444_h.d.H_64_h.i.pol_True
+exp_name: 14_2_shiftreg_20mb_see_5555_h.d.H_64_h.i.pol_True
+exp_name:
+
+dh = 64 his_len = 60
+train_dir: /work/classic/fr_ze12-data2/ymaze_HLRNN/shift_register/run2_dH_60mb/train_dir/2_shiftreg_60mb/2_shiftreg_60mb_
+exp_name: 05_2_shiftreg_60mb_see_2222_h.d.H_64_h.i.pol_True
+exp_name: 14_2_shiftreg_60mb_see_5555_h.d.H_64_h.i.pol_True

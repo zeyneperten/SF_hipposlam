@@ -34,8 +34,8 @@ mpl.rcParams["savefig.bbox"] = "tight"
 # )
 # output_dir = "/work/classic/fr_ze12-data2/ymaze_CTRL/08_encoderonly_norew_INSTR_see_2222_l.rat_2e-05_D.c.mod_sigmoid"
 
-csv_path = "/work/classic/fr_ze12-data2/ymaze_HLRNN/mlp/run1/train_dir/1_mlp/1_mlp_/01_1_mlp_see_1111_h.tau_0.2_h.i.pol_False/telemetry/pose_20261103_153215.csv"
-output_dir = "/work/classic/fr_ze12-data2/outputs/HL_RNN_raw/01_1_mlp_see_1111_h.tau_0.2_h.i.pol_False"
+csv_path = "/work/classic/fr_ze12-data2/ymaze_HLRNN/transfer/both/run1_mlp/train_dir/2_mlp_sig_trigRew_2_23Oct/2_mlp_sig_trigRew_2_23Oct_/00_2_mlp_sig_trigRew_2_23Oct_see_1111_h.i.pol_True/telemetry/pose_20261105_142344.csv"
+output_dir = "/work/classic/fr_ze12-data2/outputs/HL_oracle_transfer/00_2_mlp_sig_trigRew_2_23Oct_see_1111_h.i.pol_True"
 
 pathlib.Path(output_dir).mkdir(parents=True, exist_ok=True)
 
@@ -44,7 +44,7 @@ print(f"Loading from : {csv_path}", flush=True)
 print(f"Saving to    : {output_dir}\n", flush=True)
 
 BLOCK_SIZE = 15
-MAX_TRIALS = 75
+MAX_TRIALS = 100000000
 
 # ==============================================================================
 # 3. FAST PARSE TELEMETRY

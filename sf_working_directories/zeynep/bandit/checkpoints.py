@@ -11,23 +11,24 @@ from pathlib import Path
 
 import torch
 
-from sf_working_directories.zeynep.dmlab.custom_highlevelRNN import HighLevelContextRNN_Learner
+from sf_working_directories.zeynep.dmlab.custom_highlevelRNN import (HighLevelContextRNN_Learner, HighLevelContextLSTM_Learner, HighLevelShiftRegister_Learner)
 
 FORMAT = "simgay_high_level_weights"
 VERSION = 1
-MODEL_FIELDS = ("K", "d_H", "is_policy", "tau", "representations", "d_rep", "multiplicative_input", "use_mlp", "mlp_dim")
-
+#MODEL_FIELDS = ("K", "d_H", "is_policy", "tau", "representations", "d_rep", "multiplicative_input", "use_mlp", "mlp_dim")
+MODEL_FIELDS = ("K", "d_H", "is_policy", "tau", "representations", "d_rep")
+SUPPORTED_LEARNERS = (HighLevelContextRNN_Learner, HighLevelContextLSTM_Learner, HighLevelShiftRegister_Learner)
 
 def _manager(model):
-    if isinstance(model, HighLevelContextRNN_Learner):
+    if isinstance(model, SUPPORTED_LEARNERS):
         return model, None
-    if isinstance(getattr(model, "hl_learner", None), HighLevelContextRNN_Learner):
+    if isinstance(getattr(model, "hl_learner", None), SUPPORTED_LEARNERS):
         return model.hl_learner, model
     for name in ("core", "actor_core"):
         core = getattr(model, name, None)
-        if isinstance(getattr(core, "hl_learner", None), HighLevelContextRNN_Learner):
+        if isinstance(getattr(core, "hl_learner", None), SUPPORTED_LEARNERS):
             return core.hl_learner, core
-    raise ValueError("Expected HighLevelContextRNN_Learner or a full model with core/actor_core.hl_learner")
+    raise ValueError("Expected HighLevelContextRNN_Learner, HighLevelContextLSTM_Learner, or HighLevelShiftRegister_Learner, or a full model with core/actor_core.hl_learner")
 
 
 def _validate_metadata(metadata):

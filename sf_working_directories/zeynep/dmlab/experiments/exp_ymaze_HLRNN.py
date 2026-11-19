@@ -13,8 +13,8 @@ _params = ParamGrid(
         #("seed", [2222]),
         #("hl_DG_mod", ["sigmoid"]),
         #("Decoder_context_mod", ["enter"]),
-        ("hl_tau", [0.2]),
-        ("hl_is_policy", [True, False]),
+        ("hl_d_H", [16, 32, 64]),
+        ("hl_is_policy", [True]),
         # ("context_injection_coef", [1, 9, 200]),
     ]
 )
@@ -71,7 +71,7 @@ _params = ParamGrid(
 # )
 
 prj = "ymaze_HighLevelRNN_v3"
-vstr = "2_lstm_pmatched"
+vstr = "2_shiftreg_60mb"
 
 cli = (
     "--env=ymaze_80 "
@@ -118,7 +118,7 @@ cli = (
     # "--dmlab_reduced_action_set=True "
     "--dmlab_navigation_action_set=True "
     #"--core_name=BypassSS_HighLevelRNN "  # default was set to ByPassSS or try BypassSS_HighLevelRNN
-    "--core_name=BypassSS_HighLevelLSTM "  #rnn_size = 1146 + (hist_len * k+1) + K = 1208
+    "--core_name=BypassSS_HighLevelShiftRegister "  #rnn_size = 1146 + (hist_len * k+1) + K = 1208
     "--rnn_type=gru "
     "--DG_name=batchnorm_relu "
     "--learning_rate=0.0002 "  # default
@@ -138,7 +138,7 @@ cli = (
     "--normalize_input=False "
     "--Hippo_L=64 "
     "--Hippo_R=8 "
-    "--rnn_size=1224 "  # 1166 base (1146+16+K=4) + 8 trial records * (16 pre-event h + 4 mode + reward + valid) (when K=2 this makes 1564)
+    "--rnn_size=1328 "  # 1166 base (1146+16+K=4) + 8 trial records * (16 pre-event h + 4 mode + reward + valid) (when K=2 this makes 1564)
     # "--exploration_loss_coeff=0.005 "
     # "--value_loss_coeff=0.3 "
     # "--ppo_clip_ratio=0.25 "
@@ -151,11 +151,11 @@ cli = (
     "--oracle_context=False "  # set to true if stage1 HL_RNN will use oracle to fix z
     "--Decoder_context_mod=enter "
     "--hl_K=2 "
-    "--hl_d_H=8 " # 9 to match 16-dim vanilla RNN (rnn_size=1208 still) for SR, 8 for LSTM (1224).
+    #"--hl_d_H=8 " # 9 to match 16-dim vanilla RNN (rnn_size=1208 still) for SR, 8 for LSTM (1224).
     # "--hl_tau=1.0 " # current behavior; sweep only after checking outcome-reward scale and mode exploration
-    "--hl_history_len=20 "
+    "--hl_history_len=60 "
     #"--hl_multiplicative_input=True "
-    "--hl_use_mlp=False "
+    #"--hl_use_mlp=False "
     #"--hl_mlp_dim=16 "
     #"--hl_is_policy=True "  # one-step Q regression on the mode that actually earned each trial reward
     # "--hl_diversity_reward_coef=0.01 " # at most 0.01 per completed trial, for controller PPO only

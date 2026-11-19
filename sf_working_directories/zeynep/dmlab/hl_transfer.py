@@ -83,6 +83,8 @@ def prepare_hl_transfer(cfg):
         cfg.hl_d_H = 8  # override to match the source LSTM's hidden size
         lstm_state = 2 * cfg.hl_d_H  # hidden + cell
         cfg.rnn_size = base_size + lstm_state + rep_size + history_size + cfg.hl_K
+    elif cfg.core_name == "BypassSS_HighLevelShiftRegister": #1146 + (hist_len * k+1) + K
+        cfg.rnn_size = base_size + rep_size + (cfg.hl_history_len * (cfg.hl_K + 1)) + cfg.hl_K
     else:
         cfg.rnn_size = base_size + cfg.hl_d_H + rep_size + history_size + cfg.hl_K
     cfg.cli_args["rnn_size"] = cfg.rnn_size

@@ -46,111 +46,83 @@ def _ensure_parent(path: pathlib.Path):
     path.parent.mkdir(parents=True, exist_ok=True)
 
 
-mapname = "ymaze_80"
-expname = "00_1_mlp_see_1111_h.tau_0.2_h.i.pol_True"
-train_dir = "/work/classic/fr_ze12-data2/ymaze_HLRNN/mlp/run1/train_dir/1_mlp/1_mlp_"
+# ---------------------------------------------------------------------------
+# Dynamic CLI Argument Preprocessing & Configuration
+# ---------------------------------------------------------------------------
 
-cli = [
-    "--algo",
-    "APPO",
-    "--env",
-    mapname,  # pick any DM‑Lab level you have
-    "--experiment",
-    expname,
-    # "--encoder_load_path",
-    # "/home/fr/fr_js1764/clean_install_mamba/best_000025288_203030528_reward_94.185.pth",
-    "--train_dir",
-    train_dir,  # anything writable
-    "--max_num_frames",
-    "50000",  # short rollout for the test
-    "--num_envs",
-    "8",
-    "--dmlab_level_cache_path",
-    "./.dmlab_cache",
-    "--load_checkpoint_kind",
-    "latest",
-    "--use_jit",
-    "False",
-    "--with_pos_obs",
-    "True",
-    "--no_render",  # <-- skip human window; avoid X11 on servers
-    "--oracle_context",
-    "False",
-    "--DG_context_mod",
-    "None",
-    "--Decoder_context_mod",
-    "enter",
-    "--hl_DG_mod",
-    "sigmoid",
-    "--rnn_size",
-    "1564",
-    "--core_name",
-    "BypassSS_HighLevelRNN",
-    "--reward_scale",
-    "0.1",
-    "--learning_rate",
-    "0.00002",
-    "--hl_use_mlp", "True",
-    #"--hl_multiplicative_input", "True",
-    "--hl_mlp_dim", "16",
-    "--hl_history_len",
-    "20",
-    "--hl_is_policy",
-    "True",
-    "--hl_K",
-    "2",
-    "--hl_d_H",
-    "16",
-    "--hl_dg_from_prev_z",
-    "False"
-]
+# 1. Alias --exp_name to --experiment
+if "--exp_name" in sys.argv:
+    idx = sys.argv.index("--exp_name")
+    sys.argv[idx] = "--experiment"
 
-cli_dict = {
-    "algo": "APPO",
-    "env": mapname,
-    "experiment": expname,
-    # "encoder_load_path": "/home/fr/fr_js1764/clean_install_mamba/best_000025288_203030528_reward_94.185.pth",
-    "train_dir": train_dir,
-    "max_num_frames": "50000",
-    "num_envs": "8",
-    "dmlab_level_cache_path": "./.dmlab_cache",
-    "load_checkpoint_kind": "latest",
-    "no_render": True,
-    "use_jit": False,
-    "with_pos_obs": True,
-    "oracle_context": False,
-    "DG_context_mod": "None",
-    "Decoder_context_mod": "enter",
-    "rnn_size": 1564,
-    "core_name": "BypassSS_HighLevelRNN",
-    "reward_scale": 0.1,
-    "learning_rate": 0.00002,
-    "hl_DG_mod": "sigmoid",
-    #"hl_multiplicative_input": True,
-    "hl_use_mlp": True,
-    "hl_mlp_dim": 16,
-    "hl_history_len": 20,
-    "hl_is_policy": True,
-    "hl_K": 2,
-    "hl_d_H": 16,
-    "hl_dg_from_prev_z": False
-}
+# 2. Extract --output_dir or --output_telemetry_dir (custom flag not in SF)
+output_dir = os.environ.get("TELEMETRY_OUTPUT_DIR", None)
+for flag in ["--output_dir", "--output_telemetry_dir"]:
+    if flag in sys.argv:
+        idx = sys.argv.index(flag)
+        output_dir = sys.argv[idx + 1]
+        del sys.argv[idx : idx + 2]
 
+# 3. Track --max_num_frames to enforce during evaluation
+cli_max_frames = None
+for flag in ["--max_num_frames"]:
+    if flag in sys.argv:
+        idx = sys.argv.index(flag)
+        cli_max_frames = int(sys.argv[idx + 1])
 
-cfg = parse_dmlab_args(evaluation=True, argv=cli)
-cfg.cli_args = cli_dict
+# 4. Check that required arguments are supplied
+if "--experiment" not in sys.argv or "--train_dir" not in sys.argv:
+    print(
+        "Usage: python -m sf_working_directories.zeynep.analysis.generate_telemetry_HLRNN "
+        "--experiment <EXP_NAME> --train_dir <TRAIN_DIR> [--output_dir <OUTPUT_DIR>] "
+        "[--max_num_frames <FRAMES>] [other options...]"
+    )
+    if len(sys.argv) <= 1:
+        sys.exit(1)
+
+# 5. Automatically infer --env from the checkpoint's config.json if not specified
+if "--env" not in sys.argv and "--experiment" in sys.argv and "--train_dir" in sys.argv:
+    try:
+        exp_idx = sys.argv.index("--experiment")
+        exp_val = sys.argv[exp_idx + 1]
+        td_idx = sys.argv.index("--train_dir")
+        td_val = sys.argv[td_idx + 1]
+        cfg_json = pathlib.Path(td_val) / exp_val / "config.json"
+        if cfg_json.exists():
+            with open(cfg_json, "r") as f:
+                saved_cfg = json.load(f)
+                if "env" in saved_cfg and saved_cfg["env"]:
+                    sys.argv.extend(["--env", saved_cfg["env"]])
+    except Exception as e:
+        log.warning("Could not auto-detect env from config.json: %s", e)
+
+# 6. Supply standard evaluation defaults if omitted
+cli_args_to_add = []
+if "--algo" not in sys.argv:
+    cli_args_to_add.extend(["--algo", "APPO"])
+if "--env" not in sys.argv:
+    cli_args_to_add.extend(["--env", "ymaze_80"])
+if "--no_render" not in sys.argv:
+    cli_args_to_add.append("--no_render")
+if "--with_pos_obs" not in sys.argv:
+    cli_args_to_add.extend(["--with_pos_obs", "True"])
+if "--use_jit" not in sys.argv:
+    cli_args_to_add.extend(["--use_jit", "False"])
+if "--load_checkpoint_kind" not in sys.argv:
+    cli_args_to_add.extend(["--load_checkpoint_kind", "latest"])
+
+sys.argv.extend(cli_args_to_add)
+
+cfg = parse_dmlab_args(evaluation=True)
 register_dmlab_components(cfg=cfg)
-# tweak whatever you like *after* parsing
-# cfg.with_pos_obs = True
-# status = enjoy(cfg)
-
-
-## Single enjoy run
-
 
 verbose = False
 
 cfg = load_from_checkpoint(cfg)
+if cli_max_frames is not None:
+    cfg.max_num_frames = cli_max_frames
+elif hasattr(cfg, "max_num_frames") and cfg.max_num_frames is not None:
+    cfg.max_num_frames = int(cfg.max_num_frames)
 
 eval_env_frameskip: int = cfg.env_frameskip
 assert cfg.env_frameskip % eval_env_frameskip == 0, f"{cfg.env_frameskip=} must be divisible by {eval_env_frameskip=}"
@@ -419,27 +391,45 @@ env.close()
 
 
 ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-orig_dir = pathlib.Path(experiment_dir(cfg=cfg))
-# save_dir = pathlib.Path(str(orig_dir).replace("fr_ze12-data", "fr_ze12-data2"))
-telemetry = orig_dir / "telemetry"
-# telemetry = save_dir / "telemetry"
-_ensure_parent(telemetry)
-pose_path = telemetry / f"pose_{ts}.parquet"
+expname = cfg.experiment
 
-csv_path = pose_path.with_suffix(".csv")
-_ensure_parent(csv_path)
+# Target directories to save telemetry:
+# 1. Original experiment checkpoint directory: <train_dir>/<exp_name>/telemetry
+orig_telemetry = pathlib.Path(experiment_dir(cfg=cfg)) / "telemetry"
+target_dirs = [orig_telemetry]
+
+# 2. Custom output directory (if provided via --output_dir): <output_dir>/<exp_name>/telemetry
+if output_dir:
+    out_telemetry = pathlib.Path(output_dir) / expname / "telemetry"
+    target_dirs.append(out_telemetry)
+
 pddata = pd.DataFrame(pose_records)
-pddata.to_csv(csv_path, index=False)
-log.info("Saved %d pose rows to %s", len(pose_records), csv_path)
 
-# log.info("Saved %d pose rows to %s", len(pose_records), pose_path)
+act_arrays = {}
+for layer, lst in act_buffers.items():
+    if lst:
+        act_arrays[layer] = torch.cat(lst, dim=0).numpy()
 
-# 5B.  save activations to HDF5  ----------------------------------------
-act_path = telemetry / f"activations_{ts}.h5"
-with h5py.File(act_path, "w") as h5:
-    for layer, lst in act_buffers.items():
-        if not lst:  # nothing recorded for that layer
-            continue
-        data = torch.cat(lst, dim=0).numpy()  # (frames*agents, …)
-        h5.create_dataset(layer, data=data, compression="gzip")
-        log.info("Saved %-20s  shape=%r", layer, data.shape)
+unique_dirs = []
+seen = set()
+for d in target_dirs:
+    resolved = str(d.resolve()) if d.parent.exists() else str(d)
+    if resolved not in seen:
+        seen.add(resolved)
+        unique_dirs.append(d)
+
+for t_dir in unique_dirs:
+    # Generate new folder if telemetry is not present in this directory
+    t_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Save pose records CSV
+    csv_path = t_dir / f"pose_{ts}.csv"
+    pddata.to_csv(csv_path, index=False)
+    log.info("Saved %d pose rows to %s", len(pose_records), csv_path)
+
+    # 2. Save activations to HDF5
+    act_path = t_dir / f"activations_{ts}.h5"
+    with h5py.File(act_path, "w") as h5:
+        for layer, data in act_arrays.items():
+            h5.create_dataset(layer, data=data, compression="gzip")
+            log.info("Saved %-20s  shape=%r to %s", layer, data.shape, act_path)
