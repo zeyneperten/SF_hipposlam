@@ -493,7 +493,8 @@ def main(argv=None):
             ).to(args.device)
         elif args.model_type == "shift_register":
             model = HighLevelShiftRegister_Learner(
-                K=2, d_H=args.hidden_size, tau=args.tau, is_policy=args.loss == "policy", representations=False,
+                K=2, history_len=args.history_len, d_H=args.hidden_size, tau=args.tau,
+                is_policy=args.loss == "policy", representations=False,
             ).to(args.device)
         else:
             raise ValueError("Invalid model type")

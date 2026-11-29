@@ -25,7 +25,7 @@ if "torchvision" not in sys.modules:
     sys.modules["torchvision.models"] = torchvision.models
 from sf_working_directories.zeynep.dmlab import custom_actor_critic, custom_encoder
 from sf_working_directories.zeynep.dmlab.custom_decoder import MlpDecoderAdditiveJit, MlpDecoderFiLMJit
-from sf_working_directories.zeynep.dmlab.oracle_transfer import load_oracle_controller, prepare_oracle_transfer
+from SF_hipposlam.sf_working_directories.zeynep.dmlab.oracle_transfer_OLD import load_oracle_controller, prepare_oracle_transfer
 from sf_working_directories.zeynep.dmlab.oracle_transfer_learner import OracleTransferLearner
 
 

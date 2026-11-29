@@ -122,7 +122,10 @@ def prepare_oracle_transfer(cfg):
             cfg.cli_args[key] = value
 
     cfg.oracle_init_checkpoint = str(checkpoint)
-    cfg.core_name = "BypassSS_HighLevelRNN"
+    # The high level is trained fresh, so its core and sizes (hl_d_H, hl_history_len) come from the
+    # launcher: keep the shift register if it was requested, otherwise use the vanilla high-level RNN.
+    use_shift_register = getattr(cfg, "core_name", None) == "BypassSS_HighLevelShiftRegister"
+    cfg.core_name = "BypassSS_HighLevelShiftRegister" if use_shift_register else "BypassSS_HighLevelRNN"
     cfg.oracle_context = False
     cfg.hl_dg_from_prev_z = True
     cfg.hl_K = 2
@@ -148,12 +151,21 @@ def prepare_oracle_transfer(cfg):
     # two-dimensional oracle-like bypass, high state, trial history, and z.
     base_size = cfg.Hippo_n_feature * (cfg.Hippo_L + cfg.Hippo_R - 1)
     base_size += 10 if cfg.depth_sensor else 0  # do not add +2
-    event_width = cfg.hl_d_H + cfg.hl_K + 2
-    cfg.rnn_size = base_size + cfg.hl_d_H + cfg.hl_history_len * event_width + cfg.hl_K
+    if use_shift_register:
+        # [base | reps | register history: history_len * (K + 1) | mode K], as in HighLevelShiftRegisterWrapperCore.
+        # hl_d_H is not part of this state. Example: 1146 + 20 * 3 + 2 = 1208.
+        rep_size = (2 * cfg.hl_d_rep) if getattr(cfg, "hl_representations", False) else 0
+        cfg.rnn_size = base_size + rep_size + cfg.hl_history_len * (cfg.hl_K + 1) + cfg.hl_K
+    else:
+        event_width = cfg.hl_d_H + cfg.hl_K + 2
+        cfg.rnn_size = base_size + cfg.hl_d_H + cfg.hl_history_len * event_width + cfg.hl_K
     cfg.cli_args["rnn_size"] = cfg.rnn_size
     log.warning(
-        "Oracle transfer: %s (DG=%s, decoder=%s, scale=%s, rnn_size=%s)",
+        "Oracle transfer: %s (core=%s, d_H=%s, history_len=%s, DG=%s, decoder=%s, scale=%s, rnn_size=%s)",
         checkpoint,
+        cfg.core_name,
+        cfg.hl_d_H,
+        cfg.hl_history_len,
         cfg.DG_context_mod,
         cfg.Decoder_context_mod,
         cfg.number_instruction_coef,

@@ -17,8 +17,8 @@ _params = ParamGrid(
         # ("Decoder_context_mod", ["enter", "FiLM"]),
         # ("context_injection_coef", [1, 9, 200]),
         ("hl_is_policy", [True]),
-        ("hl_d_H", [16]),
-        ("hl_history_len", [20]),
+        ("hl_d_H", [64]),
+        ("hl_history_len", [60]),
     ]
 )
 
@@ -74,7 +74,7 @@ _params = ParamGrid(
 # )
 
 prj = "ymaze_HighLevelRNN_transfer"
-vstr = "0_shift_sig_TrigRew"
+vstr = "shiftreg_oracle" 
 
 cli = (
     "--env=ymaze_80 "
@@ -140,7 +140,7 @@ cli = (
     "--normalize_input=False "
     "--Hippo_L=64 "
     "--Hippo_R=8 "
-    "--rnn_size=1208 "  # 1166 base + 8 trial records * (16 pre-event h + 4 mode + reward + valid) = 1342
+    "--rnn_size=1328 "  # 1166 base + 8 trial records * (16 pre-event h + 4 mode + reward + valid) = 1342
     # "--exploration_loss_coeff=0.005 "
     # "--value_loss_coeff=0.3 "
     # "--ppo_clip_ratio=0.25 "
@@ -168,7 +168,7 @@ cli = (
     #"--hl_use_mlp=True "
     #"--hl_mlp_dim=16 "
     "--oracle_init_checkpoint=/work/classic/fr_ze12-data2/ymaze_ablation/80_rew/run2_trigRew/train_dir/2_80_trigRew/2_80_trigRew_/00_2_80_trigRew_see_1111_D.c.mod_sigmoid_D.c.mod_enter/checkpoint_p0/checkpoint_000031560_255590400.pth "
-    #"--hl_transfer_checkpoint=/work/classic/fr_ze12-data2/ymaze_HLRNN/transfer/from_deterministic/runs_shift_05_60mb/run1_80Rew_Alt/train_dir/2_shift_05_80Rew_Alt/2_shift_05_80Rew_Alt_/01_2_shift_05_80Rew_Alt_see_2222_h.i.pol_True_h.d.H_64_h.h.len_60/checkpoint_p0/best_000007040_54132736_lenweighted_score_279.618.pth "
+    #"--hl_transfer_checkpoint=/work/classic/fr_ze12-data2/ymaze_HLRNN/transfer/from_deterministic/runs_shift_05_60mb/run2_NEW_detRew_80Reversal/train_dir/NEW_2_shift_05_detRew_80Reversal/NEW_2_shift_05_detRew_80Reversal_/03_NEW_2_shift_05_detRew_80Reversal_see_4444_h.i.pol_True_h.d.H_64_h.h.len_60/checkpoint_p0/best_000011030_85344256_lenweighted_score_673.451.pth "
 )
 
 _experiments = []

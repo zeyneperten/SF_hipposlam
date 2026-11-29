@@ -53,7 +53,11 @@ parser.add_argument(
     default=150000,
     help="Number of steps (default 150k)",
 )
+parser.add_argument("--output_dir", type=str, default=None,
+                    help="Second save folder; the run name is appended")
 parser.add_argument("--mapname", type=str, default="ymaze_80")
+parser.add_argument("--out_root", type=str,
+                    default="/work/classic/fr_ze12-data2/outputs/HL_oracle_transfer")
 args, _ = parser.parse_known_args()
 
 expname = args.exp_name
@@ -63,22 +67,12 @@ hl_history_len = args.hl_history_len
 max_frames = str(args.max_num_frames)
 mapname = args.mapname
 
-# Automatically infer rnn_size based on history length
-if hl_history_len == 20:
-  rnn_size = 1564
-elif hl_history_len == 60:
-  rnn_size = 1328
-else:
-  raise ValueError(
-      f"Unsupported hl_history_len={hl_history_len}. Must be 20 or 60."
-  )
 
 log.info("=" * 60)
 log.info(f"Running Shift Register Telemetry:")
 log.info(f"  Exp:         {expname}")
 log.info(f"  d_H:         {hl_d_H}")
 log.info(f"  history_len: {hl_history_len}")
-log.info(f"  rnn_size:    {rnn_size}")
 log.info(f"  max_frames:  {max_frames}")
 log.info("=" * 60)
 
@@ -117,8 +111,6 @@ cli = [
     "enter",
     "--hl_DG_mod",
     "sigmoid",
-    "--rnn_size",
-    str(rnn_size),
     "--core_name",
     "BypassSS_HighLevelRNN",
     "--reward_scale",
@@ -137,7 +129,6 @@ cli = [
 
 cli_dict = {
     "algo": "APPO",
-    "env": mapname,
     "experiment": expname,
     "train_dir": train_dir,
     "max_num_frames": max_frames,
@@ -150,14 +141,9 @@ cli_dict = {
     "oracle_context": False,
     "DG_context_mod": "None",
     "Decoder_context_mod": "enter",
-    "rnn_size": rnn_size,
-    "core_name": "BypassSS_HighLevelRNN",
     "reward_scale": 0.1,
     "learning_rate": 0.00002,
     "hl_DG_mod": "sigmoid",
-    "hl_history_len": hl_history_len,
-    "hl_K": 2,
-    "hl_d_H": hl_d_H,
     "hl_dg_from_prev_z": True,
 }
 
@@ -166,6 +152,8 @@ cfg.cli_args = cli_dict
 register_dmlab_components(cfg=cfg)
 
 cfg = load_from_checkpoint(cfg)
+log.info(f"Loaded from config.json: core={cfg.core_name}, rnn_size={cfg.rnn_size}, "
+         f"d_H={cfg.hl_d_H}, history_len={cfg.hl_history_len}, env={cfg.env}")
 
 eval_env_frameskip: int = cfg.env_frameskip
 render_action_repeat: int = cfg.env_frameskip // eval_env_frameskip
@@ -315,10 +303,8 @@ telemetry_dir_1 = orig_dir / "telemetry"
 telemetry_dir_1.mkdir(parents=True, exist_ok=True)
 
 # Location 2: Master destination folder under HL_RNN_raw/shiftregister
-telemetry_dir_2 = (
-    pathlib.Path("/work/classic/fr_ze12-data2/outputs/HL_oracle_transfer")
-    / expname
-)
+telemetry_dir_2 = (pathlib.Path(args.output_dir) if args.output_dir
+                   else pathlib.Path("<the path that is there now>")) / expname
 telemetry_dir_2.mkdir(parents=True, exist_ok=True)
 
 # Save Pose CSV to Location 1
