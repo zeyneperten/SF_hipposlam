@@ -1,64 +1,46 @@
 from sample_factory.launcher.run_description import Experiment, ParamGrid, RunDescription
 
+# LSTM baseline on the FULL task (80/20 reward, probabilistic block switching), 30 h.
+# Derived from exp_ymaze_lstm.py and the 80_lstm_nocontext file. That script was an ORACLE run (it received the true block
+# identity); this one is the baseline, so it gets no context input at all.
+#
+# What changed against exp_ymaze_lstm.py (everything else is identical):
+#   --env                        ymaze_hl_100_alt -> ymaze_80          (full task)
+#   --train_for_seconds          144000 -> 108000                      (30 h)
+#   --oracle_context             True -> False                         (no block identity)
+#   --DG_context_mod             concat -> None                        (nothing to inject)
+#   --Decoder_context_mod        None (omitted before) -> None, now explicit
+#   number_instruction_coef      removed from the grid and the cli     (no instruction used)
+#   --reward_input               new, True: the outcome of the last trial as an input. The level keeps this
+#                                signal at 1/0 from entering an arm until the next trigger pickup, so the
+#                                LSTM sees it on the walk back. Without it the outcome would not be
+#                                observable at all and no memory could solve the task.
+#   --pbt_target_objective / --save_best_metric   lenweighted_score -> lenweighted_correct_arm
+#                                                 (as in all _newpbt runs; needs to exist in the NEMO
+#                                                 wrappers/reward_shaping.py, the laptop copy is older)
+#   --wandb_project              ymaze_stage0_oracle_v2 -> ymaze_lstm_fulltask
+#
+# On NEMO, check before launching that ymaze_80 in dmlab_env.py points to the fixed level
+# (ymaze_80_final_v2); the copy on the laptop still lists ymaze_80_final.
+#
+# Launch (the time limit has to exceed the 30 h of training):
+# python -m sample_factory.launcher.run --backend=slurm --slurm_workdir=./slurm_lstm_fulltask --slurm_gpus_per_job=0 --slurm_cpus_per_gpu=50 --slurm_sbatch_template=./template.sh --pause_between=1 --slurm_print_only=False --run=sf_working_directories.zeynep.dmlab.experiments.exp_ymaze_lstm_80_nocontext --slurm_partition=cpu --slurm_timeout=32:00:00
+
 _params = ParamGrid(
     [
-        # -------------------------------------------------
-        # Positional encoding sweep
-        # -------------------------------------------------
-        # Seeds
+        # one run per seed; delete seeds here if you only want a single LSTM run
         ("seed", [1111, 2222, 3333, 4444, 5555]),
-        ("number_instruction_coef", [9, 200]),
-        # ("reward_scale", [0.01, 0.1, 1.0]),
-        # ("learning_rate", [0.00002, 0.0001]),
-        ("DG_context_mod", ["concat"]),  # verify rnn_size
-        ("Decoder_context_mod", ["None"]),  # verify rnn_size
-        # ("seed", [2222]),
-        # ("context_injection_coef", [1, 200]),
     ]
 )
 
-# _params = ParamGrid(
-#     [
-#         # ("seed", [ 5555]),
-#         # (
-#         #     ("Hippo_L","rnn_size"),
-#         #     (
 
-#         #         [ 64, 1149]
-
-#         #     )
-#         # ),
-#         # ("num_envs_per_worker",[2,4,8]),
-#         # ("batch_size",[1024,2048]),
-#         # ("num_batches_per_epoch",[2,4]),
-
-#         # ("env_frameskip",[8,4]),
-#         ("seed", [0, 1111, 2222, 7777, 8888, 9999]),
-
-#         # ("num_policies",[4,8,16]),
-#         (
-#             ("Hippo_L","rnn_size"),
-#             (
-#                 [ 1 , 141],
-#                 [ 8 , 253],
-#                 [ 16, 381],
-#                 [ 32, 637],
-#                 [ 64, 1149]
-
-#             )
-#         ),
-#     ]
-# )
-
-
-vstr = "100alt_lstm_nocontext"
-prj = "ymaze_stage0_oracle_v2"
+vstr = "80_lstm_nocontext"
+prj = "ymaze_lstm_fulltask"
 
 cli = (
-    "--env=ymaze_hl_100_alt "  # hl_100_alt has 100% reward alternating always
+    "--env=ymaze_80 "  # full task: 80/20 reward, probabilistic block switching
     f"--wandb_project={prj} "
-    # "--seed=42 "
-    "--train_for_seconds=144000 "
+    "--train_for_seconds=108000 "  # 30 h
     "--algo=APPO "
     "--gamma=0.99 "
     "--use_rnn=True "
@@ -94,41 +76,32 @@ cli = (
     "--save_every_sec=120 "
     "--save_milestones_sec=5400 "
     "--decoder_mlp_layers 64 64 "
-    "--env_frameskip=4 "  # lowered from 8
-    # "--dmlab_reduced_action_set=True "
+    "--env_frameskip=4 "
     "--dmlab_navigation_action_set=True "  # better turning
     "--core_name=Default "
     "--rnn_type=lstm "
     "--DG_name=batchnorm_relu "
-    # "--learning_rate=0.0002 "
     "--fix_encoder_when_load=True "
-    # "--encoder_load_path=/home/fr/fr_xl1014/training/best_000025288_203030528_reward_94.185.pth "
-    "--with_wandb=True "  # set True to log to wandb, False to log to tensorboard
+    "--with_wandb=True "
     "--wandb_user=xiaoxionglin-bernstein-center-freiburg "
     "--pbt_mix_policies_in_one_env=False "
-    "--pbt_target_objective=lenweighted_score "
-    "--with_number_instruction=True "
-    "--save_best_metric=lenweighted_score "
+    "--pbt_target_objective=lenweighted_correct_arm "
+    "--with_number_instruction=True "  # as in the other no-context / full-task runs; oracle_context=False blocks the instruction
+    "--save_best_metric=lenweighted_correct_arm "
     "--device=cpu "
     "--Hippo_n_feature=16 "
-    # "--number_instruction_coef=200 " ## increase if needed, default is 1
     "--DG_BN_intercept=2.43 "
     "--depth_sensor=True "
     "--normalize_input=False "
     "--Hippo_L=64 "
     "--Hippo_R=8 "
-    "--rnn_size=512 "  # (16 * (64 + 8-1)) + (10 depth) + 2 ADD 2 ONLY IF BYPASS TO DECODER 1148
-    # "--exploration_loss_coeff=0.005 "
-    # "--value_loss_coeff=0.3 "
-    # "--ppo_clip_ratio=0.25 "
-    # "--pbt_perturb_max=1.3 "
-    # "--pbt_replace_fraction=0.2 "
+    "--rnn_size=512 "
     "--save_best_every_sec=30 "
-    # "--decoder_type=sr_transformer "
-    "--oracle_context=True "
-    # "--DG_context_mod=sigmoid " # BE CAREFUL
-    # "--Decoder_context_mod=None " # BE CAREFUL
-    "--reward_scale=0.1 "  ## LOWERED FROM 1
+    "--oracle_context=False "  # no block identity: this is the baseline, not the oracle
+    "--DG_context_mod=None "
+    "--Decoder_context_mod=None "
+    "--reward_input=True "  # outcome of the last trial, kept until the next trigger pickup
+    "--reward_scale=0.1 "  # LOWERED FROM 1
     "--hl_K=0 "
     "--hl_d_H=0 "
 )
@@ -138,8 +111,3 @@ _experiments = [
 ]
 
 RUN_DESCRIPTION = RunDescription(f"{vstr}", experiments=_experiments)
-
-
-# Run locally: python -m sample_factory.launcher.run --backend=processes --max_parallel=1 --experiments_per_gpu=1 --num_gpus=1 --run=sf_examples.dmlab.experiments.dmlab30
-# Run on Slurm: python -m sample_factory.launcher.run --backend=slurm --slurm_workdir=./slurm_isaacgym --experiment_suffix=slurm --slurm_gpus_per_job=1 --slurm_cpus_per_gpu=16 --slurm_sbatch_template=./template.sh --pause_between=1 --slurm_print_only=False --run=sf_xxl.dmlab.experiments.Hipposlam_batch_run_zeyneptrial
-# python -m sample_factory.launcher.run --backend=slurm --slurm_workdir=./slurm_grid --slurm_gpus_per_job=0 --slurm_cpus_per_gpu=50 --slurm_sbatch_template=./template.sh --pause_between=1 --slurm_print_only=False --run=sf_working_directories.zeynep.dmlab.experiments.Hipposlam_batch_run_zeyneptrial --slurm_partition=cpu --slurm_timeout=40:10:00

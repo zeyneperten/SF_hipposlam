@@ -75,6 +75,8 @@ class DmlabRewardShapingWrapper(gym.Wrapper):
             info["episode_extra_stats"] = existing_extra_stats.copy()  # this keeps the existing stats from dmlab_gym
             level_name = self.unwrapped.level_name
 
+            correct_arm = existing_extra_stats.get("custom/arm_obedience", "0.0")
+
             # add extra 'z_' to the summary key to put them towards the end on tensorboard (just convenience)
             level_name_key = f"z_{self.unwrapped.task_id:02d}_{level_name}"
             info["episode_extra_stats"][f"{level_name_key}_{RAW_SCORE_SUMMARY_KEY_SUFFIX}"] = score
@@ -82,6 +84,8 @@ class DmlabRewardShapingWrapper(gym.Wrapper):
             info["episode_extra_stats"][f"{level_name_key}_lenweighted_score"] = (
                 (250000 - self.episode_length) / 250000 * score
             )
+            len_c = 182000
+            info["episode_extra_stats"]["lenweighted_correct_arm"] = (250000 - self.episode_length + len_c) / (250000 + len_c) * float(correct_arm)
             info["episode_extra_stats"]["lenweighted_score"] = (250000 - self.episode_length) / 250000 * score
             info["episode_extra_stats"]["raw_score"] = score
 

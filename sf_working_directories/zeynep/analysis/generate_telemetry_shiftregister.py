@@ -180,8 +180,8 @@ actor_critic.model_to_device(device)
 layers_to_log = [
     "encoder.DG_projection.linear",
     "core",
-    "decoder.mlp.0",
-    "decoder.mlp.2",
+    "decoder.mlp.1",
+    "decoder.mlp.3",
 ]
 act_buffers = collections.defaultdict(list)
 
@@ -196,13 +196,21 @@ def make_hook(layer_name):
   return _hook
 
 
+# hook the listed layers that exist, plus every Linear layer inside the decoder (whatever it is called)
+modules = dict(actor_critic.named_modules())
+log.info("Decoder modules: %s", [n for n in modules if "decoder" in n])
+for name, mod in modules.items():
+  if "decoder" in name and isinstance(mod, torch.nn.Linear) and name not in layers_to_log:
+    layers_to_log.append(name)
 for layer_to_log in layers_to_log:
-  try:
-    dict(actor_critic.named_modules())[layer_to_log].register_forward_hook(
-        make_hook(layer_to_log)
-    )
-  except KeyError:
+  if layer_to_log not in modules:
     log.warning(f"Layer '{layer_to_log}' not found; skipping hook.")
+    continue
+  try:
+    modules[layer_to_log].register_forward_hook(make_hook(layer_to_log))
+    log.info(f"Hooked layer '{layer_to_log}'.")
+  except RuntimeError as e:          # compiled (jit) modules do not accept hooks
+    log.warning(f"Layer '{layer_to_log}' cannot be hooked ({e}); skipping.")
 
 policy_id = cfg.policy_index
 name_prefix = dict(latest="checkpoint", best="best")[cfg.load_checkpoint_kind]

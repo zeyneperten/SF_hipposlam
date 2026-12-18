@@ -21,10 +21,8 @@ CHECK_WANDB = True          # read env_frameskip of each run from W&B (only if t
 ENTITY = 'xiaoxionglin-bernstein-center-freiburg'
 
 FILES = {
-    '/work/classic/fr_ze12-data2/outputs/HL_RNN_raw/shiftregister/cache_shiftregister_v3_80__arm_obedience.pkl': 'auto',
-    '/work/classic/fr_ze12-data2/cache_shiftreg_oracle.pkl': 'frames',   # made 24 Nov: tl = len/75, x-axis in frames
+    '/work/classic/fr_ze12-data2/cache_curriculum_full_task.pkl': 'frames',
 }
-
 
 def setups(res):
     return {k: e for k, e in res.items() if not k.startswith('_') and isinstance(e, dict)}

@@ -6,8 +6,8 @@ ORACLE = ('/work/classic/fr_ze12-data2/ymaze_ablation/80_rew/run2_trigRew/train_
 
 # Size and manager go together: (hl_d_H, hl_history_len, manager checkpoint)
 SIZES = [
-    [16, 20, f'{BANDIT}/shift_register_dh16_his20_pg_seed7/manager_000600000.pt'],
-    [64, 60, f'{BANDIT}/shift_register_dh64_his60_pg_seed7/manager_000600000.pt'],
+    #[16, 20, f'{BANDIT}/shift_register_dh16_his20_pg_seed7/manager_000600000.pt'],
+    [64, 60, f'{BANDIT}/shift_register_dh64_his60_pg_seed7_mode0R/manager_000600000.pt'],
 ]
 
 _params = ParamGrid(
@@ -18,7 +18,7 @@ _params = ParamGrid(
 )
 
 prj = "ymaze_HighLevelRNN_transfer"
-vstr = "correct_3_manager_shiftreg_pg_seed7"
+vstr = "NEWPBT_mode0R_3_manager_shiftreg_pg_seed7"
 
 cli = (
     "--env=ymaze_80 "
@@ -69,9 +69,9 @@ cli = (
     "--with_wandb=True "
     "--wandb_user=xiaoxionglin-bernstein-center-freiburg "
     "--pbt_mix_policies_in_one_env=False "
-    "--pbt_target_objective=lenweighted_score "
+    "--pbt_target_objective=lenweighted_correct_arm "
     "--with_number_instruction=True "
-    "--save_best_metric=lenweighted_score "
+    "--save_best_metric=lenweighted_correct_arm "
     "--device=cpu "
     "--Hippo_n_feature=16 "
     "--number_instruction_coef=200 "

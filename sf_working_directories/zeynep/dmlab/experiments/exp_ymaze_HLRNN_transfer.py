@@ -74,13 +74,14 @@ _params = ParamGrid(
 # )
 
 prj = "ymaze_HighLevelRNN_transfer"
-vstr = "shiftreg_oracle" 
+vstr = "newpbt_shiftreg_oracle" 
 
 cli = (
     "--env=ymaze_80 "
     f"--wandb_project={prj} "
     # "--seed=42 "
-    "--train_for_seconds=144000 "
+    #"--train_for_seconds=144000 "
+    "--train_for_env_steps=160000000 "    
     "--algo=APPO "
     "--gamma=0.995 "
     "--gae_lambda=0.975 "
@@ -129,9 +130,9 @@ cli = (
     "--with_wandb=True "  # BE CAREFUL
     "--wandb_user=xiaoxionglin-bernstein-center-freiburg "
     "--pbt_mix_policies_in_one_env=False "
-    "--pbt_target_objective=lenweighted_score "
+    "--pbt_target_objective=lenweighted_correct_arm "
     "--with_number_instruction=True "  # keep it true, oracle_context = False blocks instruction input to encoder
-    "--save_best_metric=lenweighted_score "
+    "--save_best_metric=lenweighted_correct_arm "
     "--device=cpu "
     "--Hippo_n_feature=16 "
     "--number_instruction_coef=200 "

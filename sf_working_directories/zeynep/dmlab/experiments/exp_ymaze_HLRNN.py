@@ -6,15 +6,16 @@ _params = ParamGrid(
         # Positional encoding sweep
         # -------------------------------------------------
         # Seeds
-        ("seed", [1111, 2222, 3333, 4444, 5555]),
+        ("seed", [0000, 1111, 2222, 3333, 4444, 5555, 6666, 7777, 8888, 9999]),
         # ("number_instruction_coef", [9, 200]),
         # ("reward_scale", [0.01, 0.1, 1.0]),
         # ("learning_rate", [0.00002, 0.0001]),
         #("seed", [2222]),
         #("hl_DG_mod", ["sigmoid"]),
         #("Decoder_context_mod", ["enter"]),
-        ("hl_d_H", [16, 32, 64]),
+        ("hl_d_H", [64]),
         ("hl_is_policy", [True]),
+        ("hl_history_len", [60]),
         # ("context_injection_coef", [1, 9, 200]),
     ]
 )
@@ -70,14 +71,15 @@ _params = ParamGrid(
 #    ]
 # )
 
-prj = "ymaze_HighLevelRNN_v3"
-vstr = "2_shiftreg_60mb"
+prj = "ymaze_HighLevelRNN_newpbt"
+vstr = "new_shiftreg_60mb"
 
 cli = (
     "--env=ymaze_80 "
     f"--wandb_project={prj} "
     # "--seed=42 "
-    "--train_for_seconds=144000 "
+    #"--train_for_seconds=144000 "
+    "--train_for_env_steps=160000000 "
     "--algo=APPO "
     "--gamma=0.995 "
     "--gae_lambda=0.975 "
@@ -127,9 +129,9 @@ cli = (
     "--with_wandb=True "  # BE CAREFUL
     "--wandb_user=xiaoxionglin-bernstein-center-freiburg "
     "--pbt_mix_policies_in_one_env=False "
-    "--pbt_target_objective=lenweighted_score "
+    "--pbt_target_objective=lenweighted_correct_arm "
     "--with_number_instruction=True "  # keep it true, oracle_context = False blocks instruction input to encoder
-    "--save_best_metric=lenweighted_score "
+    "--save_best_metric=lenweighted_correct_arm "
     "--device=cpu "
     "--Hippo_n_feature=16 "
     "--number_instruction_coef=200 "  # this influences the inferred context in HL

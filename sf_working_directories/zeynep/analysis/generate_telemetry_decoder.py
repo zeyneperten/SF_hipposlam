@@ -1,0 +1,318 @@
+"""Telemetry with decoder layers, for the HL mode readout.
+
+Runs a trained checkpoint for --max_num_frames frames (same rollout as
+generate_telemetry_shiftregister.py) and saves, for every frame:
+  pose_<ts>.csv         same columns as before (x, y, context, hl_mode, chosen_arm, info, ...)
+  activations_<ts>.h5   core (DG features = core[:, :16*71:71], as before),
+                        decoder.layer1, decoder.layer3 (see --decoder_layers)
+
+Decoder layers are counted from 1 inside decoder.mlp:
+  decoder.mlp = [Linear (layer 1), ReLU (layer 2), Linear (layer 3)]
+so the default "1,3" records the outputs of the two Linear layers.
+
+Files go ONLY to <output_dir>/<exp_name>/ (nothing is written to the training
+folder), so the older telemetry_newpbt files are not touched.
+
+The script stops with an error if a layer cannot be hooked, or if any layer
+does not have exactly one row per frame.
+
+Usage (on the cluster, through run_telemetry_decoder.sh):
+  python -m sf_working_directories.zeynep.analysis.generate_telemetry_decoder \
+      --exp_name RUN --train_dir DIR --hl_d_H 64 --hl_history_len 60 \
+      --max_num_frames 150000 --output_dir OUT
+"""
+import argparse
+import collections
+import datetime
+import json
+import pathlib
+
+import h5py
+import numpy as np
+import pandas as pd
+import torch
+from sample_factory.algo.learning.learner import BaseLearner
+from sample_factory.algo.sampling.batched_sampling import preprocess_actions
+from sample_factory.algo.utils.action_distributions import argmax_actions
+from sample_factory.algo.utils.env_info import extract_env_info
+from sample_factory.algo.utils.make_env import make_env_func_batched
+from sample_factory.algo.utils.rl_utils import make_dones, prepare_and_normalize_obs
+from sample_factory.algo.utils.tensor_utils import unsqueeze_tensor
+from sample_factory.cfg.arguments import load_from_checkpoint
+from sample_factory.model.actor_critic import create_actor_critic
+from sample_factory.model.model_utils import get_rnn_size
+from sample_factory.utils.attr_dict import AttrDict
+from sample_factory.utils.utils import log
+from sf_working_directories.zeynep.dmlab.train_hipposlam import (
+    parse_dmlab_args,
+    register_dmlab_components,
+)
+
+# ---------------------------------------------------------------------------
+# 1. Arguments
+# ---------------------------------------------------------------------------
+parser = argparse.ArgumentParser()
+parser.add_argument("--exp_name", type=str, required=True)
+parser.add_argument("--train_dir", type=str, required=True)
+parser.add_argument("--hl_d_H", type=int, default=16)
+parser.add_argument("--hl_history_len", type=int, default=20)
+parser.add_argument("--max_num_frames", type=int, default=150000)
+parser.add_argument("--output_dir", type=str, required=True,
+                    help="Save folder; the run name is appended")
+parser.add_argument("--mapname", type=str, default="ymaze_80")
+parser.add_argument("--decoder_layers", type=str, default="1,3",
+                    help="Positions inside decoder.mlp, counted from 1")
+args, _ = parser.parse_known_args()
+
+expname = args.exp_name
+max_frames = str(args.max_num_frames)
+dec_positions = [int(s) for s in args.decoder_layers.split(",") if s.strip()]
+
+log.info("=" * 60)
+log.info("Decoder telemetry")
+log.info(f"  Exp:            {expname}")
+log.info(f"  max_frames:     {max_frames}")
+log.info(f"  decoder layers: {dec_positions} (counted from 1 in decoder.mlp)")
+log.info(f"  output:         {args.output_dir}/{expname}")
+log.info("=" * 60)
+
+# ---------------------------------------------------------------------------
+# 2. Config, env, model (same settings as generate_telemetry_shiftregister)
+#    core_name, rnn_size, d_H and history_len come from the run's config.json
+# ---------------------------------------------------------------------------
+cli = [
+    "--algo", "APPO",
+    "--env", args.mapname,
+    "--experiment", expname,
+    "--train_dir", args.train_dir,
+    "--max_num_frames", max_frames,
+    "--num_envs", "8",
+    "--dmlab_level_cache_path", "./.dmlab_cache",
+    "--load_checkpoint_kind", "latest",
+    "--use_jit", "False",
+    "--with_pos_obs", "True",
+    "--no_render",
+    "--oracle_context", "False",
+    "--DG_context_mod", "None",
+    "--Decoder_context_mod", "enter",
+    "--hl_DG_mod", "sigmoid",
+    "--core_name", "BypassSS_HighLevelRNN",
+    "--reward_scale", "0.1",
+    "--learning_rate", "0.00002",
+    "--hl_history_len", str(args.hl_history_len),
+    "--hl_K", "2",
+    "--hl_d_H", str(args.hl_d_H),
+    "--hl_dg_from_prev_z", "True",
+]
+# Only these override config.json (everything else is read from the checkpoint run)
+cli_dict = {
+    "algo": "APPO",
+    "experiment": expname,
+    "train_dir": args.train_dir,
+    "max_num_frames": max_frames,
+    "num_envs": "8",
+    "dmlab_level_cache_path": "./.dmlab_cache",
+    "load_checkpoint_kind": "latest",
+    "no_render": True,
+    "use_jit": False,          # hooks do not work on jit-compiled modules
+    "with_pos_obs": True,
+    "oracle_context": False,
+    "DG_context_mod": "None",
+    "Decoder_context_mod": "enter",
+    "reward_scale": 0.1,
+    "learning_rate": 0.00002,
+    "hl_DG_mod": "sigmoid",
+    "hl_dg_from_prev_z": True,
+}
+
+cfg = parse_dmlab_args(evaluation=True, argv=cli)
+cfg.cli_args = cli_dict
+register_dmlab_components(cfg=cfg)
+cfg = load_from_checkpoint(cfg)
+log.info(f"Loaded from config.json: core={cfg.core_name}, rnn_size={cfg.rnn_size}, "
+         f"d_H={cfg.hl_d_H}, history_len={cfg.hl_history_len}, env={cfg.env}, "
+         f"use_jit={cfg.use_jit}")
+
+eval_env_frameskip = cfg.env_frameskip
+render_action_repeat = cfg.env_frameskip // eval_env_frameskip
+cfg.env_frameskip = cfg.eval_env_frameskip = eval_env_frameskip
+
+cfg.num_envs = 1
+env = make_env_func_batched(
+    cfg, env_config=AttrDict(worker_index=0, vector_index=0, env_id=0), render_mode=None
+)
+env_info = extract_env_info(env, cfg)
+if hasattr(env.unwrapped, "reset_on_init"):
+  env.unwrapped.reset_on_init = False
+
+actor_critic = create_actor_critic(cfg, env.observation_space, env.action_space)
+actor_critic.eval()
+device = torch.device("cpu" if cfg.device == "cpu" else "cuda")
+actor_critic.model_to_device(device)
+
+# ---------------------------------------------------------------------------
+# 3. Hooks
+# ---------------------------------------------------------------------------
+modules = dict(actor_critic.named_modules())
+log.info("Decoder modules: %s", [n for n in modules if "decoder" in n])
+
+# Find decoder.mlp (the decoder is shared with the core, so it may be listed as
+# core.decoder.mlp; it is the same module either way)
+dec_mlp = getattr(getattr(actor_critic, "decoder", None), "mlp", None)
+if dec_mlp is None:
+  cands = [m for n, m in modules.items() if n.endswith("decoder.mlp")]
+  if not cands:
+    raise RuntimeError("No decoder.mlp found in the model; see 'Decoder modules' above.")
+  dec_mlp = cands[0]
+dec_children = list(dec_mlp.children())
+log.info("decoder.mlp: %s", [f"{i + 1}: {c}" for i, c in enumerate(dec_children)])
+
+to_hook = {  # saved name -> module
+    "core": modules.get("core"),
+}
+for p in dec_positions:
+  if not 1 <= p <= len(dec_children):
+    raise RuntimeError(f"decoder layer {p} does not exist: decoder.mlp has "
+                       f"{len(dec_children)} layers (counted from 1).")
+  to_hook[f"decoder.layer{p}"] = dec_children[p - 1]
+
+act_buffers = collections.defaultdict(list)
+n_calls = collections.Counter()
+
+
+def make_hook(name):
+  def _hook(_m, _inp, out):
+    if isinstance(out, (tuple, list)):
+      out = out[0]
+    act_buffers[name].append(out.detach().cpu().float())
+    n_calls[name] += 1
+  return _hook
+
+
+for name, mod in to_hook.items():
+  if mod is None:
+    raise RuntimeError(f"Layer '{name}' not found in the model.")
+  mod.register_forward_hook(make_hook(name))   # raises if the module is jit-compiled
+  log.info(f"Hooked '{name}': {mod.__class__.__name__}")
+
+# ---------------------------------------------------------------------------
+# 4. Load checkpoint
+# ---------------------------------------------------------------------------
+policy_id = cfg.policy_index
+name_prefix = dict(latest="checkpoint", best="best")[cfg.load_checkpoint_kind]
+checkpoints = BaseLearner.get_checkpoints(
+    BaseLearner.checkpoint_dir(cfg, policy_id), f"{name_prefix}_*"
+)
+checkpoint_dict = BaseLearner.load_checkpoint(checkpoints, device)
+actor_critic.load_state_dict(checkpoint_dict["model"])
+log.info(f"Checkpoint: {checkpoints[-1] if checkpoints else 'none'}")
+
+# ---------------------------------------------------------------------------
+# 5. Rollout (identical to generate_telemetry_shiftregister)
+# ---------------------------------------------------------------------------
+obs, infos = env.reset()
+rnn_states = torch.zeros([env.num_agents, get_rnn_size(cfg)], dtype=torch.float32, device=device)
+num_frames = 0
+num_traj = 0
+n_forward = 0
+pose_records = []
+hl_K = getattr(cfg, "hl_K", 2)
+
+with torch.no_grad():
+  while num_frames <= cfg.max_num_frames:
+    calls_before = dict(n_calls)
+    normalized_obs = prepare_and_normalize_obs(actor_critic, obs)
+    policy_outputs = actor_critic(normalized_obs, rnn_states)
+    n_forward += 1
+    # each hooked layer must fire exactly once per forward pass
+    for name in to_hook:
+      if n_calls[name] - calls_before.get(name, 0) != 1:
+        raise RuntimeError(f"Layer '{name}' fired {n_calls[name] - calls_before.get(name, 0)} "
+                           f"times in one step; rows would not match frames.")
+
+    if "hl_z" in policy_outputs:
+      hl_z_tensor = policy_outputs["hl_z"]
+    else:
+      hl_z_tensor = policy_outputs["new_rnn_states"][:, -hl_K:]
+    hl_modes = hl_z_tensor.argmax(dim=-1).cpu().numpy()
+
+    actions = policy_outputs["actions"]
+    if cfg.eval_deterministic:
+      actions = argmax_actions(actor_critic.action_distribution())
+    if actions.ndim == 1:
+      actions = unsqueeze_tensor(actions, dim=-1)
+    actions = preprocess_actions(env_info, actions)
+    rnn_states = policy_outputs["new_rnn_states"]
+
+    for _ in range(render_action_repeat):
+      obs, rew, terminated, truncated, infos = env.step(actions)
+      pos = obs["DEBUG.POS.TRANS"]
+      rot = obs["DEBUG.POS.ROT"]
+      current_context = int(obs["INSTR"][0].item()) if "INSTR" in obs else 0
+
+      for agent_i in range(env.num_agents):
+        agent_mode = int(hl_modes[agent_i])
+        pose_records.append({
+            "frame": num_frames,
+            "step": n_forward - 1,          # row index in the .h5 activations
+            "agent": agent_i,
+            "x": float(pos[agent_i, 0]),
+            "y": float(pos[agent_i, 1]),
+            "z": float(pos[agent_i, 2]),
+            "rot_x": float(rot[agent_i, 0]),
+            "rot_y": float(rot[agent_i, 1]),
+            "rot_z": float(rot[agent_i, 2]),
+            "num_traj": num_traj,
+            "context": current_context,
+            "hl_mode": agent_mode,
+            "mode_1based": agent_mode + 1,
+            "info": json.dumps(infos[agent_i], default=str),
+            "reward": float(rew[agent_i].item()),
+            "highrew_hit": bool(infos[agent_i].get("highrew_hit", False)),
+            "chosen_arm": int(infos[agent_i].get("chosen_arm", -1)),
+        })
+
+      dones = make_dones(terminated, truncated).cpu().numpy()
+      num_frames += 1
+      if num_frames % 5000 == 0:
+        log.info(f"Progress: {num_frames} / {max_frames} frames...")
+      for done_flag in dones:
+        if done_flag:
+          num_traj += 1
+
+env.close()
+
+# ---------------------------------------------------------------------------
+# 6. Check and save
+# ---------------------------------------------------------------------------
+out_dir = pathlib.Path(args.output_dir) / expname
+out_dir.mkdir(parents=True, exist_ok=True)
+ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+
+arrays = {}
+for name in to_hook:
+  data = torch.cat(act_buffers[name], dim=0).numpy().astype(np.float32)
+  if data.shape[0] != n_forward * env.num_agents:
+    raise RuntimeError(f"'{name}' has {data.shape[0]} rows, expected "
+                       f"{n_forward * env.num_agents} (one per step and agent).")
+  arrays[name] = data
+  log.info(f"  {name:32s} shape {data.shape}")
+
+pose_path = out_dir / f"pose_{ts}.csv"
+pd.DataFrame(pose_records).to_csv(pose_path, index=False)
+log.info("Saved %d pose rows to %s", len(pose_records), pose_path)
+
+act_path = out_dir / f"activations_{ts}.h5"
+with h5py.File(act_path, "w") as h5:
+  for name, data in arrays.items():
+    ds = h5.create_dataset(name, data=data, compression="gzip")
+    if name.startswith("decoder.layer"):
+      p = int(name.replace("decoder.layer", ""))
+      ds.attrs["module"] = str(dec_children[p - 1])
+      ds.attrs["position_in_decoder_mlp_from_1"] = p
+  h5.attrs["exp_name"] = expname
+  h5.attrs["n_steps"] = n_forward
+  h5.attrs["num_agents"] = env.num_agents
+  h5.attrs["rows"] = "one row per policy step; pose_*.csv column 'step' gives the row"
+log.info("Saved activations to %s", act_path)
+log.info("Decoder telemetry complete!")

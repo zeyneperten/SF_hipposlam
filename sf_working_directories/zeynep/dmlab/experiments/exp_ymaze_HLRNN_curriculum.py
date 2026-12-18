@@ -6,8 +6,8 @@ _params = ParamGrid(
         # Positional encoding sweep
         # -------------------------------------------------
         # Seeds
-        ("env", ["ymaze_80Rew_detSwitch", "ymaze_100Rew_probSwitch"]),
-        ("seed", [1111, 2222, 3333, 4444, 5555]),
+        ("env", ["ymaze_100_alt2"]),
+        ("seed", [0000, 1111, 2222, 3333, 4444, 5555, 6666, 7777, 8888, 9999]),
         #("hl_is_policy", [True, False]),
         # ("number_instruction_coef", [9, 200]),
         # ("reward_scale", [0.01, 0.1, 1.0]),
@@ -17,7 +17,7 @@ _params = ParamGrid(
         # ("hl_DG_mod", ["gated", "sigmoid", "multiply"]),
         # ("Decoder_context_mod", ["enter", "FiLM"]),
         # ("context_injection_coef", [1, 9, 200]),
-        ("hl_is_policy", [True]),
+        #("hl_is_policy", [True]),
         ("hl_d_H", [64]),
         ("hl_history_len", [60]),
     ]
@@ -74,8 +74,8 @@ _params = ParamGrid(
 #    ]
 # )
 
-prj = "ymaze_HighLevelRNN_curriculum_SR"
-vstr = "2step_stage1_" 
+prj = "ymaze_HighLevelRNN_NEW_curriculum_SR"
+vstr = "stage1_" 
 
 cli = (
     #"--env=ymaze_100_alt2 "
@@ -131,9 +131,9 @@ cli = (
     "--with_wandb=True "  # BE CAREFUL
     "--wandb_user=xiaoxionglin-bernstein-center-freiburg "
     "--pbt_mix_policies_in_one_env=False "
-    "--pbt_target_objective=lenweighted_score "
+    "--pbt_target_objective=lenweighted_correct_arm "
     "--with_number_instruction=True "  # keep it true, oracle_context = False blocks instruction input to encoder
-    "--save_best_metric=lenweighted_score "
+    "--save_best_metric=lenweighted_correct_arm "
     "--device=cpu "
     "--Hippo_n_feature=16 "
     "--number_instruction_coef=200 "

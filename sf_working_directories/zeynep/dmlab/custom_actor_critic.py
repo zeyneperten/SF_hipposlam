@@ -4,6 +4,7 @@ import torch
 
 from sample_factory.model.actor_critic import ActorCritic, default_make_actor_critic_func
 from sample_factory.utils.utils import log
+from sf_working_directories.zeynep.dmlab.custom_highlevelRNN import pop_mode_side_stats
 
 
 def add_custom_summaries(actor_critic: ActorCritic) -> ActorCritic:
@@ -116,6 +117,9 @@ def HighLevel_LossWrapper(actor_critic: ActorCritic) -> ActorCritic:
                         s[f"hl/{key}"] = value.float().mean().item()
                     else:
                         s[f"hl/{key}"] = value
+
+            # Mode x side counts over every completed trial replayed since the last summary.
+            s.update(pop_mode_side_stats(core))
         return s
 
     # Override the forward method

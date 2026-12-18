@@ -7,16 +7,16 @@ _params = ParamGrid(
         # -------------------------------------------------
         # Seeds
         ("seed", [1111, 2222, 3333, 4444, 5555]),
-        #("number_instruction_coef", [9, 200]),
+        # ("number_instruction_coef", [9, 200]),
         # ("reward_scale", [0.01, 0.1, 1.0]),
         # ("learning_rate", [0.00002, 0.0001]),
-        # ("seed", [2222]),
-        # ("DG_context_mod", ["sigmoid"]), # verify rnn_size
-        #("Decoder_context_mod", ["enter", "FiLM"]),  # verify rnn_size
-        # ("context_injection_coef", [9, 200]),
+        #("seed", [2222]),
+        #("hl_DG_mod", ["sigmoid"]),
+        #("Decoder_context_mod", ["enter"]),
+        ("hl_d_H", [64]),
         ("hl_is_policy", [True]),
-        ("hl_d_H", [16, 32, 64]),
-        #("hl_tau", [0.2]),
+        ("hl_history_len", [60]),
+        # ("context_injection_coef", [1, 9, 200]),
     ]
 )
 
@@ -29,7 +29,6 @@ _params = ParamGrid(
 # records for high-level RNN training. See dmlab/HIGH_LEVEL_RNN_ROLLOUT_FIX.md.
 # The optional controller diversity reward is explained in
 # dmlab/HIGH_LEVEL_DIVERSITY_REWARD.md.
-# 11.10 Embed z to pre-DG
 
 # _params = ParamGrid(
 #     [
@@ -72,16 +71,18 @@ _params = ParamGrid(
 #    ]
 # )
 
-prj = "ymaze_HighLevelRNN_v3_100"
-vstr = "1_shiftreg_det_60mb"
+prj = "ymaze_HighLevelRNN_newpbt"
+vstr = "shiftreg_60mb_detRew"
 
 cli = (
-    "--env=ymaze_100_alt2 "  # it has context if wanted to use
+    "--env=ymaze_100_alt2 "
     f"--wandb_project={prj} "
     # "--seed=42 "
-    "--train_for_seconds=144000 "
+    #"--train_for_seconds=144000 "
+    "--train_for_env_steps=160000000 "
     "--algo=APPO "
-    "--gamma=0.99 "
+    "--gamma=0.995 "
+    "--gae_lambda=0.975 "
     "--use_rnn=True "
     "--num_workers=8 "
     "--num_envs_per_worker=4 "
@@ -92,7 +93,7 @@ cli = (
     "--batch_size=2048 "
     "--num_batches_per_epoch=2 "
     "--benchmark=False "
-    "--max_grad_norm=1.0 "  # TRY 1 BECAUSE OF GRADIENT EXPLOSION WITH LORA, try default 0.0 for HL, still gradients very bad (tho not inf) so reverted back to 1.0 because it worked on 24.09.26 oracleZ runs
+    "--max_grad_norm=0.0 "  # TRY 1 BECAUSE OF GRADIENT EXPLOSION WITH LORA, try default 0.0 for HL
     "--dmlab_renderer=software "
     "--decorrelate_experience_max_seconds=120 "
     "--nonlinearity=relu "
@@ -118,7 +119,8 @@ cli = (
     "--env_frameskip=4 "  # lowered from 8
     # "--dmlab_reduced_action_set=True "
     "--dmlab_navigation_action_set=True "
-    "--core_name=BypassSS_HighLevelShiftRegister "  # default was set to ByPassSS or try BypassSS_HighLevelRNN
+    #"--core_name=BypassSS_HighLevelRNN "  # default was set to ByPassSS or try BypassSS_HighLevelRNN
+    "--core_name=BypassSS_HighLevelShiftRegister "  #rnn_size = 1146 + (hist_len * k+1) + K = 1208
     "--rnn_type=gru "
     "--DG_name=batchnorm_relu "
     "--learning_rate=0.0002 "  # default
@@ -127,18 +129,18 @@ cli = (
     "--with_wandb=True "  # BE CAREFUL
     "--wandb_user=xiaoxionglin-bernstein-center-freiburg "
     "--pbt_mix_policies_in_one_env=False "
-    "--pbt_target_objective=lenweighted_score "
+    "--pbt_target_objective=lenweighted_correct_arm "
     "--with_number_instruction=True "  # keep it true, oracle_context = False blocks instruction input to encoder
-    "--save_best_metric=lenweighted_score "
+    "--save_best_metric=lenweighted_correct_arm "
     "--device=cpu "
     "--Hippo_n_feature=16 "
-    "--number_instruction_coef=200 "
+    "--number_instruction_coef=200 "  # this influences the inferred context in HL
     "--DG_BN_intercept=2.43 "
     "--depth_sensor=True "
     "--normalize_input=False "
     "--Hippo_L=64 "
     "--Hippo_R=8 "
-    "--rnn_size=1328 "  # (1324) 1166 base + 8 trial records * (16 pre-event h + 2 mode + reward + valid)
+    "--rnn_size=1328 "  # 1166 base (1146+16+K=4) + 8 trial records * (16 pre-event h + 4 mode + reward + valid) (when K=2 this makes 1564)
     # "--exploration_loss_coeff=0.005 "
     # "--value_loss_coeff=0.3 "
     # "--ppo_clip_ratio=0.25 "
@@ -150,20 +152,20 @@ cli = (
     "--DG_context_mod=None "
     "--oracle_context=False "  # set to true if stage1 HL_RNN will use oracle to fix z
     "--Decoder_context_mod=enter "
-    "--hl_K=2 "  # MAKE THIS 4 FOR LEARNING Z, 2 FOR ORACLE Z. If 2, then rnn is 1324
-    #"--hl_d_H=8 " # 9 to match 16-dim vanilla RNN (rnn_size=1208 still), 8 for LSTM (1224)
+    "--hl_K=2 "
+    #"--hl_d_H=8 " # 9 to match 16-dim vanilla RNN (rnn_size=1208 still) for SR, 8 for LSTM (1224).
     # "--hl_tau=1.0 " # current behavior; sweep only after checking outcome-reward scale and mode exploration
-    "--hl_history_len=60 " # when 8, 1324; when 20, 1564"
-    #"--hl_is_policy=False "  # one-step Q regression on the mode that actually earned each trial reward
+    "--hl_history_len=60 "
+    #"--hl_multiplicative_input=True "
+    #"--hl_use_mlp=False "
+    #"--hl_mlp_dim=16 "
+    #"--hl_is_policy=True "  # one-step Q regression on the mode that actually earned each trial reward
     # "--hl_diversity_reward_coef=0.01 " # at most 0.01 per completed trial, for controller PPO only
     # "--hl_diversity_include_chosen_arm=True " # include the chosen arm in the classifier input for levels that return to an identical center view at outcome
     "--reward_scale=0.1 "  # default 1 LOWERED BECAUSE OF TOO HIGH VALUE LOSS
     # "--context_injection_coef=200 "
     "--hl_DG_mod=sigmoid "
     "--hl_dg_from_prev_z=True "
-    #"--hl_use_mlp=True "
-    #"--hl_mlp_dim=16 "
-    #"--hl_multiplicative_input=True "
 )
 
 

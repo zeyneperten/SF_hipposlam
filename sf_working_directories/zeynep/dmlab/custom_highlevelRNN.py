@@ -259,6 +259,62 @@ def compute_log_dict(
     return log_dict
 
 
+@torch.no_grad()
+def accumulate_mode_side(core, z_indices: Tensor, chosen_arm: Tensor, rewards: Tensor, mask: Tensor, K: int):
+    """
+    Count completed trials per (mode, side) over a BPTT replay.
+
+    All inputs are (T, B) and come from the same outcome step:
+      z_indices  mode the trial RAN UNDER (z before the actor's new mode overwrites it)
+      chosen_arm arm reached in that trial (1 = Right, 2 = Left; persistent until next choice)
+      rewards    prev_trial_reward of that trial
+      mask       the loss's decision mask (outcome step, valid mode, valid timestep)
+    Each trial is counted once. Counts build up on the core until pop_mode_side_stats().
+    """
+    arm = chosen_arm.long()
+    m = mask.bool() & ((arm == 1) | (arm == 2))
+    z = z_indices[m].long()
+    side = (arm[m] == 2).long()  # 0 = Right, 1 = Left
+    r = rewards[m].float()
+
+    counts = torch.zeros(K, 2, device=z.device)
+    counts.index_put_((z, side), torch.ones_like(r), accumulate=True)
+    rsum = torch.zeros(K, 2, device=z.device)
+    rsum.index_put_((z, side), r, accumulate=True)
+
+    if getattr(core, "_mode_side_counts", None) is None or core._mode_side_counts.shape != counts.shape:
+        core._mode_side_counts = counts.cpu()
+        core._mode_side_rsum = rsum.cpu()
+    else:
+        core._mode_side_counts += counts.cpu()
+        core._mode_side_rsum += rsum.cpu()
+
+
+def pop_mode_side_stats(core) -> Dict[str, float]:
+    """Turn the accumulated (mode, side) counts into W&B scalars and reset them."""
+    counts = getattr(core, "_mode_side_counts", None)
+    if counts is None:
+        return {}
+    rsum = core._mode_side_rsum
+    core._mode_side_counts = None
+    core._mode_side_rsum = None
+
+    out = {}
+    total = counts.sum().item()
+    for k in range(counts.shape[0]):
+        n_k = counts[k].sum().item()
+        out[f"hl_side/mode{k}_share"] = n_k / total if total else 0.0
+        if n_k > 0:
+            # P(side | mode k): what this mode actually does
+            out[f"hl_side/p_R_given_mode{k}"] = counts[k, 0].item() / n_k
+            out[f"hl_side/p_L_given_mode{k}"] = counts[k, 1].item() / n_k
+            out[f"hl_side/reward_mode{k}"] = rsum[k].sum().item() / n_k
+        for s, name in ((0, "R"), (1, "L")):
+            if counts[k, s] > 0:
+                out[f"hl_side/reward_mode{k}_{name}"] = (rsum[k, s] / counts[k, s]).item()
+    return out
+
+
 class HighLevelContextRNN_QLearning(nn.Module):
     """
     HighLevelContextRNN

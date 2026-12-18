@@ -17,14 +17,15 @@ from sf_working_directories.zeynep.dmlab.custom_highlevelRNN import (
     HighLevelContextRNN_QLearning,
     HighLevelContextRNN_Stage1,
     TrialHistory,
+    accumulate_mode_side,
     compute_log_dict,
     high_level_policy_loss,
     q_loss,
 )
 
 # from sf_working_directories.zeynep.dmlab.custom_rnn_DGFeedback import CustomRNN
-from sf_working_directories.zeynep.dmlab.custom_rnn_boundedfeedback import CustomRNN
-from sf_working_directories.zeynep.dmlab.custom_weights_DGFeedback import generate_shift_register_weights
+#from sf_working_directories.zeynep.dmlab.custom_rnn_boundedfeedback import CustomRNN
+#from sf_working_directories.zeynep.dmlab.custom_weights_DGFeedback import generate_shift_register_weights
 from sf_working_directories.zeynep.dmlab.custom_highlevelRNN import HighLevelShiftRegister_Learner as HighLevelShiftRegister
 from sf_working_directories.zeynep.dmlab.custom_highlevelRNN import HighLevelContextLSTM_Learner
 class FixedRNNSequenceCore(ModelCore):
@@ -811,6 +812,7 @@ class HighLevelRNNWrapperCore(ModelCore):
 
             if not self.oracle:
                 outputs_seq = []
+                arm_seq = []
                 z_indices_seq = []
                 rewards_seq = []
                 mask_seq = []
@@ -848,6 +850,7 @@ class HighLevelRNNWrapperCore(ModelCore):
                     z_indices_seq.append(z_t.argmax(dim=-1))
                     rewards_seq.append(prev_trial_reward_t)
                     mask_seq.append(outcome_mask_t & (z_t.sum(dim=-1) > 0.5) & valid_seq[t])
+                    arm_seq.append(chosen_arm_t)  # paired with z_t BEFORE the overwrite below
 
                     # 2. Update reward history, then use the actor's mode for
                     # the decoder and for the next event's reward assignment.
@@ -936,6 +939,9 @@ class HighLevelRNNWrapperCore(ModelCore):
                     )
 
                 self.last_hl_loss = total_loss
+                accumulate_mode_side(
+                    self, z_indices_stacked, torch.stack(arm_seq, dim=0), rewards_stacked, mask_stacked, self.K
+                )
                 with torch.no_grad():
                     self.last_log_dict = compute_log_dict(
                         self.hl_learner.head(h_high_t.detach()),
@@ -943,7 +949,7 @@ class HighLevelRNNWrapperCore(ModelCore):
                         h_high_t.detach(),
                         prev_trial_reward_t,
                         self.hl_learner.tau,
-                        chosen_arm_t,
+                        None,
                         K=self.K,
                         is_policy=self.is_policy,
                     )
@@ -1116,6 +1122,7 @@ class HighLevelShiftRegisterWrapperCore(ModelCore):
             out_total_list = []
             if not self.oracle:
                 outputs_seq = []
+                arm_seq = []
                 z_indices_seq = []
                 rewards_seq = []
                 mask_seq = []
@@ -1141,6 +1148,7 @@ class HighLevelShiftRegisterWrapperCore(ModelCore):
                 z_indices_seq.append(z_t.argmax(dim=-1))
                 rewards_seq.append(prev_trial_reward_t)
                 mask_seq.append(outcome_mask_t & (z_t.sum(dim=-1) > 0.5) & valid_seq[t])
+                arm_seq.append(chosen_arm_t)  # paired with z_t BEFORE the overwrite below
 
                 # Advance the shift register with the outcome
                 if self.representations:
@@ -1212,6 +1220,9 @@ class HighLevelShiftRegisterWrapperCore(ModelCore):
                     )
 
                 self.last_hl_loss = total_loss
+                accumulate_mode_side(
+                    self, z_indices_stacked, torch.stack(arm_seq, dim=0), rewards_stacked, mask_stacked, self.K
+                )
                 with torch.no_grad():
                     h_latent = self.hl_learner.extract_features(register_t)
                     self.last_log_dict = compute_log_dict(
@@ -1220,7 +1231,7 @@ class HighLevelShiftRegisterWrapperCore(ModelCore):
                         h_latent,
                         prev_trial_reward_t,
                         self.hl_learner.tau,
-                        chosen_arm_t,
+                        None,
                         K=self.K,
                         is_policy=self.is_policy,
                     )
@@ -1425,6 +1436,7 @@ class HighLevelLSTMWrapperCore(ModelCore):
             out_total_list = []
             if not self.oracle:
                 outputs_seq = []
+                arm_seq = []
                 z_indices_seq = []
                 rewards_seq = []
                 mask_seq = []
@@ -1450,6 +1462,7 @@ class HighLevelLSTMWrapperCore(ModelCore):
                 z_indices_seq.append(z_t.argmax(dim=-1))
                 rewards_seq.append(prev_trial_reward_t)
                 mask_seq.append(outcome_mask_t & (z_t.sum(dim=-1) > 0.5) & valid_seq[t])
+                arm_seq.append(chosen_arm_t)  # paired with z_t BEFORE the overwrite below
 
                 # Advance LSTM state and history
                 if self.representations:
@@ -1525,6 +1538,9 @@ class HighLevelLSTMWrapperCore(ModelCore):
                     )
 
                 self.last_hl_loss = total_loss
+                accumulate_mode_side(
+                    self, z_indices_stacked, torch.stack(arm_seq, dim=0), rewards_stacked, mask_stacked, self.K
+                )
                 with torch.no_grad():
                     h_end, _ = torch.split(lstm_t, self.d_H, dim=-1)
                     self.last_log_dict = compute_log_dict(
@@ -1533,7 +1549,7 @@ class HighLevelLSTMWrapperCore(ModelCore):
                         h_end,
                         prev_trial_reward_t,
                         self.hl_learner.tau,
-                        chosen_arm_t,
+                        None,
                         K=self.K,
                         is_policy=self.is_policy,
                     )
